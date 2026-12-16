@@ -561,7 +561,8 @@
     await Promise.all(TFS.map(async (t) => {
       try {
         const cs = await candlesFor(s.sym, t, true);
-        const found = ChartPatterns.detectPatterns(cs, { timeframeLabel: t.label })
+        // barSec: judge closed candles only, so "confirmed" can't flip mid-bar
+        const found = ChartPatterns.detectPatterns(cs, { timeframeLabel: t.label, barSec: t.sec })
           .map((p) => ({ ...p, _t0: cs[p.startIndex]?.t || 0 }));
         pats[t.res] = found;
         // Pattern overlays carry indices into the exact array they were found
@@ -1091,9 +1092,9 @@
   const candleCache = new Map();
   const CANDLE_TTL = 60_000;
   const TFS = [
-    { res: "15m", label: "15M", span: 2 * 86400, weight: 1 },
-    { res: "1h", label: "1H", span: 7 * 86400, weight: 2 },
-    { res: "1d", label: "1D", span: 180 * 86400, weight: 3 },
+    { res: "15m", label: "15M", span: 2 * 86400, weight: 1, sec: 900 },
+    { res: "1h", label: "1H", span: 7 * 86400, weight: 2, sec: 3600 },
+    { res: "1d", label: "1D", span: 180 * 86400, weight: 3, sec: 86400 },
   ];
   S.res = "1h";
 
@@ -1349,7 +1350,7 @@
     const results = await Promise.all(TFS.map(async (t) => {
       try {
         const cs = t.res === res && candles ? candles : await candlesFor(s.sym, t);
-        const pats = ChartPatterns.detectPatterns(cs, { timeframeLabel: t.label });
+        const pats = ChartPatterns.detectPatterns(cs, { timeframeLabel: t.label, barSec: t.sec });
         return { tf: t, pats };
       } catch { return { tf: t, pats: [] }; }
     }));
@@ -1892,16 +1893,15 @@
     </div>`;
   }
 
-  function renderPatternGroups(force) {
+  const itemKey = (it) =>
+    it.sym + ":" + it.tf.res + ":" + it.p.name + ":" + it.p.state + ":" + Math.round(it.p.confidence * 20);
+
+  /** Progress / count line only: safe to call on every scanned symbol. */
+  function paintPgSummary() {
     const all = patternItems();
     const items = all.filter(pgMatch);
-    const groups = groupItems(items);
+    const groups = new Set(items.map((it) => it.p.name));
     const syms = new Set(items.map((it) => it.sym));
-    const sig = items.length + "|" + groups.map((g) => g.name + g.items.length).join(",") +
-      "|" + SCAN.done + "/" + SCAN.total + "|" + Math.max(0, ...[...SCAN.results.values()].map((r) => r.at));
-    if (!force && sig === pgSig.groups) return;
-    pgSig.groups = sig;
-
     const summary = document.getElementById("pg-summary");
     if (!all.length) {
       summary.textContent = SCAN.total
@@ -1909,17 +1909,30 @@
         : "waiting for the scanner…";
     } else {
       summary.textContent =
-        `${groups.length} pattern${groups.length === 1 ? "" : "s"} · ` +
+        `${groups.size} pattern${groups.size === 1 ? "" : "s"} · ` +
         `${items.length} chart${items.length === 1 ? "" : "s"} across ${syms.size} symbol${syms.size === 1 ? "" : "s"}` +
         (SCAN.done < SCAN.total ? ` · scan ${SCAN.done}/${SCAN.total}` : "");
     }
+  }
+
+  function renderPatternGroups(force) {
+    const all = patternItems();
+    const items = all.filter(pgMatch);
+    const groups = groupItems(items);
+    paintPgSummary();
+    // content only: no scan counter, no timestamps
+    const sig = PG.tf + PG.state + PG.dir + "|" + (all.length ? "" : "empty:" + (SCAN.total > 0)) + "|" +
+      items.map(itemKey).sort().join(",");
+    if (!force && sig === pgSig.groups) return;
+    pgSig.groups = sig;
+    pgLastPaint = Date.now();
 
     const list = document.getElementById("pg-list");
     if (!items.length) {
       list.innerHTML = `<div class="pempty">${
         !all.length
           ? (SCAN.total
-              ? `The scanner is at ${SCAN.done}/${SCAN.total} symbols. Groups appear as hits arrive — no need to reload.`
+              ? "The scanner is working through the market. Groups appear as hits arrive — no need to reload."
               : "The scanner starts a few seconds after the market table loads.")
           : "No pattern matches these filters. That is a real answer: the detector reports nothing rather than a guess."
       }</div>`;
@@ -1955,11 +1968,10 @@
     const tfs = TFS.filter((t) => all.some((it) => it.tf.res === t.res));
     if (!tfs.some((t) => t.res === PD.tf)) PD.tf = "all";
     const items = all.filter((it) => PD.tf === "all" || it.tf.res === PD.tf);
-    const sig = name + "|" + PD.tf + "|" + items.length + "|" +
-      items.map((it) => it.sym + it.tf.res + it.p.state + Math.round(it.p.confidence * 100)).join(",") +
-      "|" + Math.max(0, ...all.map((it) => it.at));
+    const sig = name + "|" + PD.tf + "|" + items.map(itemKey).join(",");
     if (!force && sig === pgSig.page) return;
     pgSig.page = sig;
+    pgLastPaint = Date.now();
 
     document.getElementById("pd-name").textContent = name;
     document.getElementById("pd-tf").innerHTML = all.length
@@ -1999,14 +2011,28 @@
 
   // Re-render after a scan lands, but not once per symbol: a sweep walks the
   // whole market and repainting the page 250 times would only flicker.
+  // The scanner lands a symbol every ~550 ms. Repainting on each one rebuilt
+  // the whole page about once a second (the old signature included the scan
+  // counter and timestamp, so it always changed). Now:
+  //   - the progress line updates in place, cheaply;
+  //   - cards/groups are rebuilt only when the set of patterns really changes
+  //     (symbol, timeframe, shape, state, quality to 5 points), and
+  //   - at most once every PG_MIN_GAP ms, and never under the mouse pointer.
+  const PG_MIN_GAP = 10_000;
+  let pgLastPaint = 0;
   function schedulePatternsRefresh() {
+    const r = parseRoute();
+    if (r.view === "patterns") paintPgSummary();
     if (pgTimer) return;
-    pgTimer = setTimeout(() => {
-      pgTimer = 0;
+    const wait = Math.max(1200, PG_MIN_GAP - (Date.now() - pgLastPaint));
+    pgTimer = setTimeout(function tick() {
       const r = parseRoute();
+      const host = document.getElementById(r.view === "pattern" ? "pd-grid" : "pg-list");
+      if (host && host.matches(":hover")) { pgTimer = setTimeout(tick, 1500); return; }
+      pgTimer = 0;
       if (r.view === "patterns") renderPatternGroups();
       else if (r.view === "pattern") renderPatternPage(r.name);
-    }, 1200);
+    }, wait);
   }
 
   // Route keys do not all match their element ids ("markets" → view-market).

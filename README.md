@@ -309,11 +309,32 @@ doing nothing at all. Each bucket therefore carries a direction-matched
 deliberately unflattering:
 
 - Most shapes land within ±5pp of the baseline — i.e. **no measurable edge**.
-- The clearest positives in the current run are confirmed descending triangles
-  on 15M (+13pp, n=210) and confirmed daily double bottoms (+17pp, n=47).
-- 15M double bottoms (−7pp) and 15M inverse head & shoulders (−5pp) actually
-  come in *below* baseline — the shape is detected while the move is still
-  going the wrong way. Confirmed daily falling wedges are the worst: −10pp.
+- Run-to-run stability matters more than any one number. Between the
+  15 Nov 2026 and 16 Dec 2026 runs, 15M descending triangles went from +13pp
+  to −17pp (old detector), so a single month's edge is not evidence.
+- Held up in both runs: daily double bottoms (+17pp → +26pp, n≈116) and daily
+  triple bottoms (+16pp → +17pp, n≈67) — small, correlated samples.
+- Consistently *against* the shape: head & shoulders on 15M (≈ −20pp) and 1D
+  (≈ −16pp), and daily double tops (≈ −12pp). In this market those "bearish"
+  shapes mostly preceded bounces.
+
+### Detector changes (16 Dec 2026)
+
+- **Closed candles only** in the live page (`barSec` option): the still-forming
+  bar no longer decides `confirmed` or break volume, so states stop flipping
+  mid-bar and alerts stop firing on wicks that later close back inside.
+- **Invalidation uses every close since the last pivot**, not just the latest
+  one (a double top whose price closed above the tops and fell back is dead).
+  Confirmed patterns that already reached their measured target are dropped.
+- Trough / shoulder equality limits now **scale with timeframe volatility**
+  (were fixed 4% / 6%, loose on 15M, tight on 1D).
+- Triangles: "flat" is measured as total drift over the pattern (the old
+  per-bar threshold mixed units and let rising lines count as flat, which
+  mislabelled many descending triangles); a break **against** the shape is a
+  failed pattern, not a confirmation; the fit tries the last 6–10 pivots
+  instead of forcing all 10. Wedges must converge clearly (width −35%, R² ≥ 0.7).
+- Patterns page repaints only when the set of patterns changes, at most every
+  10 s and never under the mouse; the progress line updates on its own.
 
 Caveats (also written into the JSON): no costs, slippage, funding or stops;
 symbols are correlated, so treat `n` as an upper bound on independent

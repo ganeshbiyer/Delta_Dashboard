@@ -86,6 +86,17 @@
     return out;
   }
 
+  /** Highest / lowest close strictly after bar `from` (the pattern's last pivot). */
+  function closesAfter(candles, from, lastIdx) {
+    let hi = -Infinity, lo = Infinity;
+    for (let i = from + 1; i <= lastIdx; i++) {
+      const c = candles[i].c;
+      if (c > hi) hi = c;
+      if (c < lo) lo = c;
+    }
+    return { hi, lo };
+  }
+
   function ols(xs, ys) {
     const n = xs.length;
     if (n < 2) return { slope: 0, r2: 0 };
@@ -104,7 +115,7 @@
 
   /* ---------------- individual patterns ---------------- */
 
-  function doublePattern(w, lastClose, lastIdx, tolerance, minDepth) {
+  function doublePattern(w, candles, lastClose, lastIdx, tolerance, minDepth) {
     if (!w || w.length !== 3) return null;
     const [a, b, c] = w;
 
@@ -112,14 +123,17 @@
       const sym = pctGap(a.price, c.price);
       const depth = (Math.min(a.price, c.price) - b.price) / Math.min(a.price, c.price);
       if (sym > tolerance || depth < minDepth) return null;
-      if (lastClose > Math.max(a.price, c.price) * (1 + tolerance)) return null; // broke out up
+      // invalidated if any close since the second top cleared the tops
+      if (closesAfter(candles, c.i, lastIdx).hi > Math.max(a.price, c.price) * (1 + tolerance)) return null;
       const confirmed = lastClose < b.price && lastIdx > c.i;
+      const target = b.price - (Math.min(a.price, c.price) - b.price);
+      if (confirmed && lastClose <= target) return null; // already played out
       return {
         name: "Double Top", direction: "bearish",
         state: confirmed ? "confirmed" : "forming",
         confidence: +clamp(0.55 + 0.3 * (1 - sym / tolerance) + 0.1 * clamp(depth / (minDepth * 2), 0, 1), 0, 0.97).toFixed(2),
         neckline: b.price,
-        target: b.price - (Math.min(a.price, c.price) - b.price),
+        target,
         points: w.map((q) => ({ i: q.i, t: q.t, price: q.price, type: q.type })),
         detail: `tops ${(sym * 100).toFixed(2)}% apart · trough ${(depth * 100).toFixed(1)}% deep`,
         startIndex: a.i, endIndex: c.i,
@@ -130,14 +144,16 @@
       const sym = pctGap(a.price, c.price);
       const depth = (b.price - Math.max(a.price, c.price)) / Math.max(a.price, c.price);
       if (sym > tolerance || depth < minDepth) return null;
-      if (lastClose < Math.min(a.price, c.price) * (1 - tolerance)) return null; // broke down
+      if (closesAfter(candles, c.i, lastIdx).lo < Math.min(a.price, c.price) * (1 - tolerance)) return null;
       const confirmed = lastClose > b.price && lastIdx > c.i;
+      const target = b.price + (b.price - Math.max(a.price, c.price));
+      if (confirmed && lastClose >= target) return null; // already played out
       return {
         name: "Double Bottom", direction: "bullish",
         state: confirmed ? "confirmed" : "forming",
         confidence: +clamp(0.55 + 0.3 * (1 - sym / tolerance) + 0.1 * clamp(depth / (minDepth * 2), 0, 1), 0, 0.97).toFixed(2),
         neckline: b.price,
-        target: b.price + (b.price - Math.max(a.price, c.price)),
+        target,
         points: w.map((q) => ({ i: q.i, t: q.t, price: q.price, type: q.type })),
         detail: `bottoms ${(sym * 100).toFixed(2)}% apart · peak ${(depth * 100).toFixed(1)}% high`,
         startIndex: a.i, endIndex: c.i,
@@ -146,7 +162,7 @@
     return null;
   }
 
-  function triplePattern(w, lastClose, lastIdx, tolerance, minDepth) {
+  function triplePattern(w, candles, lastClose, lastIdx, tolerance, minDepth, swingGap) {
     if (!w || w.length !== 5) return null;
     const [p0, p1, p2, p3, p4] = w;
 
@@ -155,16 +171,18 @@
       const spread = (Math.max(...tops) - Math.min(...tops)) / Math.min(...tops);
       const troughs = pctGap(p1.price, p3.price);
       const depth = (Math.min(...tops) - Math.max(p1.price, p3.price)) / Math.min(...tops);
-      if (spread > tolerance * 1.2 || troughs > 0.04 || depth < minDepth) return null;
-      if (lastClose > Math.max(...tops) * (1 + tolerance)) return null;
+      if (spread > tolerance * 1.2 || troughs > swingGap || depth < minDepth) return null;
+      if (closesAfter(candles, p4.i, lastIdx).hi > Math.max(...tops) * (1 + tolerance)) return null;
       const neck = Math.max(p1.price, p3.price);
       const confirmed = lastClose < neck && lastIdx > p4.i;
+      const target = neck - (Math.min(...tops) - neck);
+      if (confirmed && lastClose <= target) return null;
       return {
         name: "Triple Top", direction: "bearish",
         state: confirmed ? "confirmed" : "forming",
         confidence: +clamp(0.55 + 0.3 * (1 - spread / (tolerance * 1.2)), 0, 0.97).toFixed(2),
         neckline: neck,
-        target: neck - (Math.min(...tops) - neck),
+        target,
         points: w.map((q) => ({ i: q.i, t: q.t, price: q.price, type: q.type })),
         detail: `3 tops within ${(spread * 100).toFixed(1)}% · troughs ${(troughs * 100).toFixed(1)}% apart`,
         startIndex: p0.i, endIndex: p4.i,
@@ -176,16 +194,18 @@
       const spread = (Math.max(...bots) - Math.min(...bots)) / Math.min(...bots);
       const peaks = pctGap(p1.price, p3.price);
       const depth = (Math.min(p1.price, p3.price) - Math.max(...bots)) / Math.max(...bots);
-      if (spread > tolerance * 1.2 || peaks > 0.04 || depth < minDepth) return null;
-      if (lastClose < Math.min(...bots) * (1 - tolerance)) return null;
+      if (spread > tolerance * 1.2 || peaks > swingGap || depth < minDepth) return null;
+      if (closesAfter(candles, p4.i, lastIdx).lo < Math.min(...bots) * (1 - tolerance)) return null;
       const neck = Math.min(p1.price, p3.price);
       const confirmed = lastClose > neck && lastIdx > p4.i;
+      const target = neck + (neck - Math.max(...bots));
+      if (confirmed && lastClose >= target) return null;
       return {
         name: "Triple Bottom", direction: "bullish",
         state: confirmed ? "confirmed" : "forming",
         confidence: +clamp(0.55 + 0.3 * (1 - spread / (tolerance * 1.2)), 0, 0.97).toFixed(2),
         neckline: neck,
-        target: neck + (neck - Math.max(...bots)),
+        target,
         points: w.map((q) => ({ i: q.i, t: q.t, price: q.price, type: q.type })),
         detail: `3 bottoms within ${(spread * 100).toFixed(1)}% · peaks ${(peaks * 100).toFixed(1)}% apart`,
         startIndex: p0.i, endIndex: p4.i,
@@ -195,7 +215,7 @@
   }
 
   /** H L H L H → bearish head & shoulders; L H L H L → inverse. */
-  function hnsPattern(w, lastClose, lastIdx, minDepth) {
+  function hnsPattern(w, candles, lastClose, lastIdx, minDepth, symTol) {
     if (!w || w.length !== 5) return null;
     const [p0, p1, p2, p3, p4] = w;
 
@@ -206,14 +226,17 @@
       const shoulderSym = pctGap(p0.price, p4.price);
       const neck = (p1.price + p3.price) / 2;
       const neckFlat = pctGap(p1.price, p3.price);
-      if (prominence < minDepth || shoulderSym > 0.06 || neckFlat > 0.06) return null;
+      if (prominence < minDepth || shoulderSym > symTol || neckFlat > symTol) return null;
+      if (closesAfter(candles, p4.i, lastIdx).hi > head) return null; // a close above the head kills it
       const confirmed = lastClose < neck && lastIdx > p4.i;
+      const target = neck - (head - neck);
+      if (confirmed && lastClose <= target) return null;
       return {
         name: "Head & Shoulders", direction: "bearish",
         state: confirmed ? "confirmed" : "forming",
-        confidence: +clamp(0.55 + 0.25 * (1 - shoulderSym / 0.06) + 0.12 * clamp(prominence / (minDepth * 2), 0, 1), 0, 0.97).toFixed(2),
+        confidence: +clamp(0.55 + 0.25 * (1 - shoulderSym / symTol) + 0.12 * clamp(prominence / (minDepth * 2), 0, 1), 0, 0.97).toFixed(2),
         neckline: neck,
-        target: neck - (head - neck),
+        target,
         points: w.map((x) => ({ i: x.i, t: x.t, price: x.price, type: x.type })),
         detail: `head ${(prominence * 100).toFixed(1)}% above shoulders · neckline ±${(neckFlat * 100).toFixed(1)}%`,
         startIndex: p0.i, endIndex: p4.i,
@@ -227,14 +250,17 @@
       const shoulderSym = pctGap(p0.price, p4.price);
       const neck = (p1.price + p3.price) / 2;
       const neckFlat = pctGap(p1.price, p3.price);
-      if (prominence < minDepth || shoulderSym > 0.06 || neckFlat > 0.06) return null;
+      if (prominence < minDepth || shoulderSym > symTol || neckFlat > symTol) return null;
+      if (closesAfter(candles, p4.i, lastIdx).lo < head) return null; // a close below the head kills it
       const confirmed = lastClose > neck && lastIdx > p4.i;
+      const target = neck + (neck - head);
+      if (confirmed && lastClose >= target) return null;
       return {
         name: "Inverse Head & Shoulders", direction: "bullish",
         state: confirmed ? "confirmed" : "forming",
-        confidence: +clamp(0.55 + 0.25 * (1 - shoulderSym / 0.06) + 0.12 * clamp(prominence / (minDepth * 2), 0, 1), 0, 0.97).toFixed(2),
+        confidence: +clamp(0.55 + 0.25 * (1 - shoulderSym / symTol) + 0.12 * clamp(prominence / (minDepth * 2), 0, 1), 0, 0.97).toFixed(2),
         neckline: neck,
-        target: neck + (neck - head),
+        target,
         points: w.map((x) => ({ i: x.i, t: x.t, price: x.price, type: x.type })),
         detail: `head ${(prominence * 100).toFixed(1)}% below shoulders · neckline ±${(neckFlat * 100).toFixed(1)}%`,
         startIndex: p0.i, endIndex: p4.i,
@@ -243,7 +269,7 @@
     return null;
   }
 
-  function trianglePattern(seg, candles, lastIdx, flat) {
+  function trianglePattern(seg, candles, lastIdx, zz) {
     if (!seg || seg.length < 5) return null;
     const highs = seg.filter((p) => p.type === "H");
     const lows = seg.filter((p) => p.type === "L");
@@ -257,8 +283,12 @@
     const ph = (fh.slope / mPrice) * 100; // % per bar
     const pl = (fl.slope / mPrice) * 100;
     if (Math.abs(ph) > 3 || Math.abs(pl) > 3) return null; // that is a trend, not a triangle
-    const hFlat = Math.abs(ph) < flat;
-    const lFlat = Math.abs(pl) < flat;
+    // "Flat" = the line drifts less than ~60% of one zigzag swing across the
+    // whole pattern. (The old per-bar threshold mixed a fraction with %/bar
+    // and let a line climbing 0.6%/bar count as flat.)
+    const spanBars = Math.max(1, lastIdx - seg[0].i);
+    const hFlat = Math.abs(ph) * spanBars / 100 < zz * 0.6;
+    const lFlat = Math.abs(pl) * spanBars / 100 < zz * 0.6;
 
     const w0 = (fh.intercept + fh.slope * highs[0].i) - (fl.intercept + fl.slope * lows[0].i);
     const w1 = (fh.intercept + fh.slope * lastIdx) - (fl.intercept + fl.slope * lastIdx);
@@ -271,6 +301,9 @@
     else if (ph > 0 && pl > 0 && pl > ph * 1.5) { name = "Rising Wedge"; direction = "bearish"; }
     else if (ph < 0 && pl < 0 && ph < pl * 1.5) { name = "Falling Wedge"; direction = "bullish"; }
     if (!name) return null;
+    // A wedge is two lines sloping the same way, so a gently narrowing trend
+    // channel passes the triangle test above. Ask for real convergence.
+    if (name.endsWith("Wedge") && (!(w1 < w0 * 0.65) || fh.r2 < 0.7 || fl.r2 < 0.7)) return null;
 
     const apexX = (fl.intercept - fh.intercept) / (fh.slope - fl.slope);
     const barsToApex = Math.round(apexX - lastIdx);
@@ -280,7 +313,11 @@
     const conf = +clamp(0.45 + 0.3 * ((fh.r2 + fl.r2) / 2) + 0.15 * (1 - w1 / w0), 0, 0.92).toFixed(2);
     const upper = (i) => fh.intercept + fh.slope * i;
     const lower = (i) => fl.intercept + fl.slope * i;
-    const broke = candles[lastIdx].c > upper(lastIdx) || candles[lastIdx].c < lower(lastIdx);
+    const brokeUp = candles[lastIdx].c > upper(lastIdx);
+    const brokeDown = candles[lastIdx].c < lower(lastIdx);
+    // A break against the shape is a failed pattern, not a confirmation.
+    if ((direction === "bullish" && brokeDown) || (direction === "bearish" && brokeUp)) return null;
+    const broke = brokeUp || brokeDown;
 
     return {
       name, direction,
@@ -306,9 +343,22 @@
    * @param {number} [opts.minBars=8]          minimum pattern width, in bars
    * @param {number} [opts.maxAge]             bars after the right edge before a pattern is stale
    *                                            (default ~12% of the window, capped at 30)
+   * @param {number} [opts.barSec]             bar length in seconds; when given, a still-forming
+   *                                            last candle is ignored (live use)
+   * @param {number} [opts.now]                epoch seconds for that check (default: now)
    */
   function detectPatterns(candles, opts = {}) {
     if (!Array.isArray(candles) || candles.length < 20) return [];
+
+    // Judge only closed bars. A still-forming candle makes "confirmed" and the
+    // break volume flip back and forth until it closes. Dropping it from the
+    // end keeps every index valid for the caller's full array.
+    if (opts.barSec) {
+      const now = opts.now ?? Date.now() / 1000;
+      const last = candles[candles.length - 1];
+      if (last && last.t + opts.barSec > now) candles = candles.slice(0, -1);
+      if (candles.length < 20) return [];
+    }
 
     const {
       timeframeLabel = "",
@@ -321,7 +371,10 @@
     const zz = opts.zigzagPct ?? clamp((vol * 5) / 100, 0.012, 0.06);
     const tolerance = opts.tolerance ?? clamp(zz * 0.35, 0.005, 0.015);
     const minDepth = opts.minDepth ?? clamp(zz * 0.7, 0.008, 0.035);
-    const flat = clamp(zz * 12, 0.008, 0.6);
+    // swing-equality limits scale with the timeframe's volatility too: 4% is
+    // loose on 15M and tight on 1D, so a fixed number is wrong on both.
+    const swingGap = clamp(zz * 1.5, 0.015, 0.05);
+    const symTol = clamp(zz * 2, 0.02, 0.07);
 
     const pv = pivots(candles, zz);
     if (pv.length < 3) return [];
@@ -383,14 +436,21 @@
     };
 
     for (let i = 0; i + 3 <= scan.length; i++) {
-      push(doublePattern(scan.slice(i, i + 3), lastClose, lastIdx, tolerance, minDepth));
+      push(doublePattern(scan.slice(i, i + 3), candles, lastClose, lastIdx, tolerance, minDepth));
     }
     for (let i = 0; i + 5 <= scan.length; i++) {
       const w = scan.slice(i, i + 5);
-      push(triplePattern(w, lastClose, lastIdx, tolerance, minDepth));
-      push(hnsPattern(w, lastClose, lastIdx, minDepth));
+      push(triplePattern(w, candles, lastClose, lastIdx, tolerance, minDepth, swingGap));
+      push(hnsPattern(w, candles, lastClose, lastIdx, minDepth, symTol));
     }
-    push(trianglePattern(scan, candles, lastIdx, flat));
+    // Triangles usually span 5-7 swings; forcing all 10 to fit missed most of
+    // them. Try the recent 6..10 pivots and keep the cleanest fit.
+    let tri = null;
+    for (let k = 6; k <= scan.length; k++) {
+      const t = trianglePattern(scan.slice(-k), candles, lastIdx, zz);
+      if (t && (!tri || t.confidence > tri.confidence)) tri = t;
+    }
+    push(tri);
 
     found.sort((a, b) => b.confidence - a.confidence);
 
