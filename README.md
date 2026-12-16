@@ -318,6 +318,15 @@ deliberately unflattering:
   (≈ −16pp), and daily double tops (≈ −12pp). In this market those "bearish"
   shapes mostly preceded bounces.
 
+### Fades
+
+A shape is tagged **fade** when its backtest bucket (timeframe + shape +
+state) has edge ≤ −10pp on n ≥ 30: historically the move went the other way.
+Fades are hidden on the Patterns page by default (toggle "Show fades"), never
+drive the row badge, and never fire alerts. Where they do show, they carry an
+orange FADE chip. The list comes from `data/baserates.json`, so re-running the
+backtest updates it; thresholds live in `FADE` in `js/app.js`.
+
 ### Detector changes (16 Dec 2026)
 
 - **Closed candles only** in the live page (`barSec` option): the still-forming

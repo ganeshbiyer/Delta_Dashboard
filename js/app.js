@@ -578,7 +578,10 @@
     const s = S.by.get(sym);
     if (!s) return;
     const all = [];
-    for (const t of TFS) for (const p of pats[t.res] || []) all.push({ p, tf: t });
+    for (const t of TFS) for (const p of pats[t.res] || []) {
+      p.fade = isFade(t.res, p);
+      if (!p.fade) all.push({ p, tf: t }); // the row badge shows only reads that have not backfired
+    }
     all.sort((a, b) => b.tf.weight * b.p.confidence - a.tf.weight * a.p.confidence);
 
     SCAN.results.set(sym, { at: Date.now(), pats, candles, best: all[0] || null, n: all.length });
@@ -812,6 +815,7 @@
     for (const t of TFS) {
       for (const p of pats[t.res] || []) {
         if (p.state !== "confirmed") continue;
+        if (p.fade) continue; // no alert for a shape whose history says the opposite
         // keyed on the first pivot's candle time, so the same pattern cannot
         // alert twice as the window slides
         const key = firedKey(sym, t.res, p);
@@ -1351,6 +1355,7 @@
       try {
         const cs = t.res === res && candles ? candles : await candlesFor(s.sym, t);
         const pats = ChartPatterns.detectPatterns(cs, { timeframeLabel: t.label, barSec: t.sec });
+        for (const p of pats) p.fade = isFade(t.res, p);
         return { tf: t, pats };
       } catch { return { tf: t, pats: [] }; }
     }));
@@ -1431,6 +1436,21 @@
     return best ? { ...best, horizon: BASERATES.horizon?.[tfRes] || 10, thin: true } : null;
   }
 
+  /**
+   * A "fade": the backtest says this shape, on this timeframe and state, was
+   * followed by the opposite move often enough to matter (edge <= -10pp on at
+   * least 30 samples). Data-driven: it follows data/baserates.json, so a
+   * re-run backtest can add or clear fades with no code change.
+   */
+  const FADE = { edge: -0.10, minN: 30 };
+  function isFade(tfRes, p) {
+    const b = baseRate(tfRes, p);
+    return !!(b && !b.thin && b.n >= FADE.minN && b.edge <= FADE.edge);
+  }
+  const fadeChip = (p) => (p.fade
+    ? `<span class="fadechip" title="History on this timeframe went the other way more often than not: treat it as a contrarian read">fade</span>`
+    : "");
+
   function histHTML(tfRes, p) {
     const b = baseRate(tfRes, p);
     if (!b) return "";
@@ -1447,7 +1467,7 @@
     return `<div class="hist">
       <span class="hl">history</span>
       <span><b>${Math.round(b.follow * 100)}%</b> follow vs ${Math.round(b.baseline * 100)}% baseline</span>
-      <span class="edge ${cls}">${sign}${shown.toFixed(0)}pp</span>
+      <span class="edge ${cls}">${sign}${shown.toFixed(0)}pp</span>${fadeChip(p)}
       <span>· median ${median} over ${b.horizon} bars · n=${b.n}${b.note}</span>
     </div>`;
   }
@@ -1794,7 +1814,7 @@
    * and the socket stay mounted while another view is shown, so switching
    * back is instant and the scan never restarts.
    */
-  const PG = { tf: "all", state: "all", dir: "all" };
+  const PG = { tf: "all", state: "all", dir: "all", fade: "hide" };
   const PD = { name: "", tf: "all" };
   const PO = { underlying: "all", expiry: "all", type: "all" };
   let pgTimer = 0;
@@ -1841,7 +1861,8 @@
   const pgMatch = (it) =>
     (PG.tf === "all" || it.tf.res === PG.tf) &&
     (PG.state === "all" || it.p.state === PG.state) &&
-    (PG.dir === "all" || it.p.direction === PG.dir);
+    (PG.dir === "all" || it.p.direction === PG.dir) &&
+    (PG.fade === "show" || !it.p.fade);
 
   function groupItems(items) {
     const m = new Map();
@@ -1876,7 +1897,7 @@
     const chips = g.items.slice()
       .sort((a, b) => b.p.confidence - a.p.confidence)
       .slice(0, 30)
-      .map((it) => `<button class="schip" data-sym="${it.sym}" data-res="${it.tf.res}"
+      .map((it) => `<button class="schip${it.p.fade ? " fade" : ""}" data-sym="${it.sym}" data-res="${it.tf.res}"
         title="${it.p.name} · ${it.tf.label} · ${it.p.state} · ${Math.round(it.p.confidence * 100)}% quality — open the chart">
         <b>${it.sym}</b> ${it.tf.label}</button>`).join("");
     const more = g.items.length > 30
@@ -1894,7 +1915,7 @@
   }
 
   const itemKey = (it) =>
-    it.sym + ":" + it.tf.res + ":" + it.p.name + ":" + it.p.state + ":" + Math.round(it.p.confidence * 20);
+    it.sym + ":" + it.tf.res + ":" + it.p.name + ":" + it.p.state + ":" + Math.round(it.p.confidence * 20) + (it.p.fade ? "f" : "");
 
   /** Progress / count line only: safe to call on every scanned symbol. */
   function paintPgSummary() {
@@ -1921,7 +1942,7 @@
     const groups = groupItems(items);
     paintPgSummary();
     // content only: no scan counter, no timestamps
-    const sig = PG.tf + PG.state + PG.dir + "|" + (all.length ? "" : "empty:" + (SCAN.total > 0)) + "|" +
+    const sig = PG.tf + PG.state + PG.dir + PG.fade + "|" + (all.length ? "" : "empty:" + (SCAN.total > 0)) + "|" +
       items.map(itemKey).sort().join(",");
     if (!force && sig === pgSig.groups) return;
     pgSig.groups = sig;
@@ -1944,7 +1965,7 @@
   function cardHTML(it) {
     const q = Math.round(it.p.confidence * 100);
     const d = dirCls(it.p.direction);
-    return `<div class="pcard" role="button" tabindex="0" data-sym="${it.sym}" data-res="${it.tf.res}"
+    return `<div class="pcard${it.p.fade ? " fade" : ""}" role="button" tabindex="0" data-sym="${it.sym}" data-res="${it.tf.res}"
       title="Open ${it.sym} at ${it.tf.label}">
       <div class="ch">
         <span class="sym">${it.sym}</span>
@@ -2069,6 +2090,7 @@
   wireSeg("pg-tf", "tf", "tf", PG, renderPatternGroups);
   wireSeg("pg-state", "state", "st", PG, renderPatternGroups);
   wireSeg("pg-dir", "dir", "dir", PG, renderPatternGroups);
+  wireSeg("pg-fade", "fade", "fd", PG, renderPatternGroups);
 
   document.getElementById("pd-tf").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-ptf]");
