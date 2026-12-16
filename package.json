@@ -1,5 +1,12 @@
 {
-  "name": "delta-dashboard-demo",
+  "name": "delta-dashboard",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "scripts": {
+    "start": "./run.sh",
+    "backtest": "node backtest/backtest.mjs 250 && node tools/inline-baserates.mjs",
+    "backtest:advanced": "node backtest/backtest-advanced.mjs 250",
+    "inline": "node tools/inline-baserates.mjs",
+    "check": "node --check js/app.js && node --check js/patterns.js && node --check js/trend.js && node --check backtest/backtest.mjs && node --check backtest/backtest-advanced.mjs && node --check tools/inline-baserates.mjs"
+  }
 }

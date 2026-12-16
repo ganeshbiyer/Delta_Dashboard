@@ -11,12 +11,34 @@ python3 -m http.server 8099
 #   detail panel deep link:  http://localhost:8099/?sym=BTCUSD
 ```
 
+## Folder layout
+
+```
+delta-dashboard/
+├── index.html              page markup + inlined base rates (open this)
+├── run.sh                  local server: ./run.sh [port]   (default 8099)
+├── package.json            npm run start | backtest | backtest:advanced | inline | check
+├── css/styles.css          all styles
+├── js/
+│   ├── app.js              dashboard logic (table, WS, drawer, charts, scanner, alerts, news)
+│   ├── patterns.js         chart-pattern detector (classic script, also used by backtests)
+│   └── trend.js            full trend module (ES module, for reuse in other apps)
+├── backtest/
+│   ├── backtest.mjs        pattern base rates  -> data/baserates.json
+│   └── backtest-advanced.mjs  costs/stops/regime -> data/baserates-advanced.json
+├── data/baserates.json     latest backtest output
+├── tools/inline-baserates.mjs  copies data/baserates.json into index.html
+└── docs/
+    ├── screenshots/        patterns-tab.png, pattern-chart-view.png
+    └── history/opencode-session.json   original build conversation
+```
+
 No build step, no npm install, no API key (all endpoints are public market data).
 
-`index.html` works from `file://` as well as over HTTP. It carries a compact copy of
-the trend scorer and loads `patterns.js` with a plain `<script>` tag (classic scripts
+`index.html` works from `file://` as well as over HTTP. `js/app.js` carries a compact copy of
+the trend scorer and loads `js/patterns.js` with a plain `<script>` tag (classic scripts
 load fine from `file://`; ES modules do not, which is why the page imports nothing).
-`trend.js` is the full trend module to import into your own app.
+`js/trend.js` is the full trend module to import into your own app.
 
 ## What it actually calls
 
@@ -84,7 +106,7 @@ Double Bottom        1H    FORMING    ▲ 66%
 bottoms 0.37% apart · peak 2.9% high · ended 2 bars ago
 ```
 
-It is a classic script (`<script src="patterns.js">`), so it still works from
+It is a classic script (`<script src="js/patterns.js">`), so it still works from
 `file://`, and it has no dependencies:
 
 ```js
@@ -262,14 +284,14 @@ The "history" line on every pattern card is not a model. It is measured:
 HISTORY  35% follow vs 37% baseline  −1pp · median −0.8% over 10 bars · n=648
 ```
 
-`node backtest.mjs 250` replays the detector over 250 perps × 15M / 1H / 1D.
+`node backtest/backtest.mjs 250` replays the detector over 250 perps × 15M / 1H / 1D.
 At every bar `i` it runs `detectPatterns(candles.slice(0, i + 1))` — exactly
 what the dashboard would have shown at that moment — then records the
 close-to-close return over the next **10 bars** (2h / 10h / 10d), signed by the
 pattern's direction. Re-fires of the same shape inside the horizon are counted
 once, so a pattern that stays detected for 20 bars contributes one sample.
 
-The output (`baserates.json`) has three levels of specificity, and the UI uses
+The output (`data/baserates.json`) has three levels of specificity, and the UI uses
 the most specific bucket with `n ≥ 12`, falling back down:
 
 | Key | Example | Used when |
@@ -297,11 +319,12 @@ symbols are correlated, so treat `n` as an upper bound on independent
 evidence; tokenized-equity perps (e.g. `ORCLBUSD`) have gaps during the
 underlying's closed hours, which weakens intraday patterns.
 
-Regenerate after changing the detector, then re-inline the JSON into the
-`<script id="baserates" type="application/json">` block in `index.html`:
+Regenerate after changing the detector; `npm run backtest` reruns it and
+re-inlines the JSON into the `<script id="baserates" type="application/json">`
+block in `index.html` (or run `node tools/inline-baserates.mjs` yourself):
 
 ```bash
-node backtest.mjs 250
+node backtest/backtest.mjs 250
 ```
 
 The page works without that block — it just shows no history line.
@@ -312,28 +335,28 @@ Enhanced replay with realistic costs, risk controls, and regime splitting:
 
 ```bash
 # Basic (same as backtest.mjs but with configurable fees/slippage)
-node backtest-advanced.mjs 250 --fee-bps 5 --slip-bps 3
+node backtest/backtest-advanced.mjs 250 --fee-bps 5 --slip-bps 3
 
 # With funding costs (longs pay when rate > 0)
-node backtest-advanced.mjs 250 --funding
+node backtest/backtest-advanced.mjs 250 --funding
 
 # With stop-loss / take-profit (as % of entry)
-node backtest-advanced.mjs 250 --stop-pct 3 --tp-pct 5
+node backtest/backtest-advanced.mjs 250 --stop-pct 3 --tp-pct 5
 
 # Split by market regime (ADX > 25 = trend, else range)
-node backtest-advanced.mjs 250 --regime
+node backtest/backtest-advanced.mjs 250 --regime
 
 # Only count signals where pivot volume > median bar volume
-node backtest-advanced.mjs 250 --vol-filter
+node backtest/backtest-advanced.mjs 250 --vol-filter
 
 # Bootstrap 95% confidence intervals on net edge (1000 resamples)
-node backtest-advanced.mjs 250 --bootstrap 1000
+node backtest/backtest-advanced.mjs 250 --bootstrap 1000
 
 # Combine options
-node backtest-advanced.mjs 250 --fee-bps 5 --slip-bps 3 --funding --stop-pct 2 --tp-pct 4 --regime --vol-filter --bootstrap 1000 --seed 42
+node backtest/backtest-advanced.mjs 250 --fee-bps 5 --slip-bps 3 --funding --stop-pct 2 --tp-pct 4 --regime --vol-filter --bootstrap 1000 --seed 42
 ```
 
-**Output** → `baserates-advanced.json` (or `--out custom.json`)
+**Output** → `data/baserates-advanced.json` (or `--out custom.json`)
 
 **Added metrics per bucket:**
 - `netFollow` / `netEdge` — after fees, slippage, funding, stops
@@ -356,7 +379,7 @@ per-row requests.
 Turns a sparkline (or any `[time, close]` series) into numbers, not pixels:
 
 ```js
-import { analyzeTrend } from "./trend.js";
+import { analyzeTrend } from "./js/trend.js";
 
 const r = analyzeTrend(sparklines.BTCUSD, { intervalSec: 3600 });
 // {

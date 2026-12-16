@@ -1,7 +1,7 @@
 /**
  * backtest.mjs — measure what actually happened after each detected pattern.
  *
- *   node backtest.mjs [symbols] [--out baserates.json]
+ *   node backtest/backtest.mjs [symbols] [--out baserates.json]
  *
  * For every symbol and timeframe we replay the detector bar by bar: at bar i we
  * run detectPatterns(candles.slice(0, i + 1)) — exactly what the dashboard would
@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-await import(join(HERE, "patterns.js"));
+await import(join(HERE, "..", "js", "patterns.js"));
 const { detectPatterns } = globalThis.ChartPatterns;
 
 const BASE = "https://api.india.delta.exchange";
@@ -38,7 +38,7 @@ const HEADERS = { "User-Agent": "delta-dashboard-backtest" };
 const MAX_SYMBOLS = Number(process.argv[2]) || 250;
 const OUT = process.argv.includes("--out")
   ? process.argv[process.argv.indexOf("--out") + 1]
-  : join(HERE, "baserates.json");
+  : join(HERE, "..", "data", "baserates.json");
 
 // 10 bars per timeframe = 2h / 10h / 10d of forward space.
 const HORIZON = { "15m": 10, "1h": 10, "1d": 10 };

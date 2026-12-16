@@ -1,7 +1,7 @@
 /**
  * backtest-advanced.mjs — enhanced backtesting with costs, slippage, funding, stops, and regime awareness.
  *
- *   node backtest-advanced.mjs [symbols] [--out baserates.json] [options]
+ *   node backtest/backtest-advanced.mjs [symbols] [--out baserates.json] [options]
  *
  * Options:
  *   --fee-bps=N          Maker/taker fee in basis points (default: 5 = 0.05%)
@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-await import(join(HERE, "patterns.js"));
+await import(join(HERE, "..", "js", "patterns.js"));
 const { detectPatterns } = globalThis.ChartPatterns;
 
 // ---- CLI args ----
@@ -39,7 +39,7 @@ const getArg = (name, def) => {
 };
 
 const MAX_SYMBOLS = Number(args[0]) || 250;
-const OUT = getArg("--out", join(HERE, "baserates-advanced.json"));
+const OUT = getArg("--out", join(HERE, "..", "data", "baserates-advanced.json"));
 const FEE_BPS = Number(getArg("--fee-bps", 5));
 const SLIP_BPS = Number(getArg("--slip-bps", 3));
 const USE_FUNDING = args.includes("--funding");
