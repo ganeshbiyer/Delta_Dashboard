@@ -22,7 +22,8 @@ delta-dashboard/
 ├── js/
 │   ├── app.js              dashboard logic (table, WS, drawer, charts, scanner, alerts, news)
 │   ├── patterns.js         chart-pattern detector (classic script, also used by backtests)
-│   └── trend.js            full trend module (ES module, for reuse in other apps)
+│   ├── trend.js            full trend module (ES module, for reuse in other apps)
+│   └── theme.js            light / dark toggle (🌙 / ☀️ in the top bar, saved per browser)
 ├── backtest/
 │   ├── backtest.mjs        pattern base rates  -> data/baserates.json
 │   └── backtest-advanced.mjs  costs/stops/regime -> data/baserates-advanced.json

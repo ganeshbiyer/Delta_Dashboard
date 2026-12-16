@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <link rel="icon" href="data:," />
 <title>Delta India — Perpetuals Dashboard</title>
+<script>
+  /* set the theme before first paint so there is no flash */
+  (function () {
+    try {
+      var t = localStorage.getItem("theme");
+      if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      document.documentElement.dataset.theme = t;
+    } catch (e) { document.documentElement.dataset.theme = "dark"; }
+  })();
+</script>
 <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
@@ -20,6 +30,7 @@
   <div class="live">
     <span class="scanstat" id="scanstat" title="background pattern scan"></span>
     <button class="bell" id="bell" aria-label="Pattern alerts" title="Pattern alerts">🔔<span class="badge" id="bell-count"></span></button>
+    <button class="bell theme-btn" id="theme-btn" aria-label="Toggle light or dark mode" title="Toggle light / dark mode">🌙</button>
     <button class="bell" id="news-btn" aria-label="Binance announcements" title="Exchange announcements">📰<span class="badge" id="news-count"></span></button>
     <span class="dot" id="dot"></span><span id="feed">connecting…</span>
   </div>
@@ -264,5 +275,6 @@
 
 <script src="js/patterns.js"></script>
 <script src="js/app.js"></script>
+<script src="js/theme.js"></script>
 </body>
 </html>

@@ -141,7 +141,7 @@
   }
 
   const rowSVG = (pts, up) =>
-    `<svg viewBox="0 0 120 30" preserveAspectRatio="none" style="color:${up ? "#22c55e" : "#f0524d"}">
+    `<svg viewBox="0 0 120 30" preserveAspectRatio="none" style="color:${up ? "var(--up)" : "var(--down)"}">
       <path class="a" fill="currentColor" fill-opacity=".07" stroke="none"></path>
       <path class="l" fill="none" stroke="currentColor" stroke-width="1.4" vector-effect="non-scaling-stroke"
             stroke-linejoin="round" stroke-linecap="round"></path>
@@ -191,7 +191,7 @@
     p.textContent = pct(s.chg);
     s.$price.classList.toggle("up", up);
     s.$price.classList.toggle("down", !up);
-    s.$spark.style.color = up ? "#22c55e" : "#f0524d";
+    s.$spark.style.color = up ? "var(--up)" : "var(--down)";
     const d = sparkPath(s.pts, 120, 30, 3);
     s.$line.setAttribute("d", d.line);
     s.$area.setAttribute("d", d.area);
@@ -338,7 +338,7 @@
     const vol = rows.reduce((a, s) => a + (s.vol || 0), 0);
     document.getElementById("s-markets").textContent = rows.length;
     document.getElementById("s-breadth").innerHTML =
-      `<span class="up">${up}</span> <span style="color:#3b465a">/</span> <span class="down">${rows.length - up}</span>`;
+      `<span class="up">${up}</span> <span style="color:var(--dot)">/</span> <span class="down">${rows.length - up}</span>`;
     document.getElementById("s-breadth-sub").textContent =
       ((up / rows.length) * 100).toFixed(0) + "% of markets green";
     document.getElementById("s-vol").textContent = money(vol);
@@ -1657,10 +1657,10 @@
     const cross = bigSvg.querySelector("#cross");
     if (cross) {
       cross.innerHTML =
-        `<line x1="${px.toFixed(1)}" y1="${g.y0}" x2="${px.toFixed(1)}" y2="${g.y1}"
-           stroke="#3d4c60" stroke-width="1" vector-effect="non-scaling-stroke"/>` +
-        `<circle cx="${px.toFixed(1)}" cy="${g.yOf(c.c).toFixed(1)}" r="3" fill="#4f9cf9"
-           stroke="#0b1018" stroke-width="1.5"/>`;
+        `<line style="stroke:var(--crosshair)" x1="${px.toFixed(1)}" y1="${g.y0}" x2="${px.toFixed(1)}" y2="${g.y1}"
+           stroke-width="1" vector-effect="non-scaling-stroke"/>` +
+        `<circle style="fill:var(--accent);stroke:var(--chart-bg)" cx="${px.toFixed(1)}" cy="${g.yOf(c.c).toFixed(1)}" r="3"
+           stroke-width="1.5"/>`;
     }
     const chg = c.o ? (c.c / c.o - 1) * 100 : 0;
     bigInfo.innerHTML = `${stamp(c.t, CH.res)} UTC · O ${fmt(c.o)} · H ${fmt(c.h)} · L ${fmt(c.l)} · C ${fmt(c.c)} · ` +
@@ -1707,17 +1707,17 @@
       for (let k = 0; k <= 4; k++) {
         const v = min + ((max - min) * k) / 4;
         const y = yOf(v);
-        body += `<line x1="${x0}" y1="${y.toFixed(1)}" x2="${x1}" y2="${y.toFixed(1)}"
-          stroke="#141c27" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
-        body += `<text x="${x1 + 8}" y="${(y + 3.5).toFixed(1)}" fill="#5a6678" font-size="10"
+        body += `<line style="stroke:var(--grid)" x1="${x0}" y1="${y.toFixed(1)}" x2="${x1}" y2="${y.toFixed(1)}"
+          stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+        body += `<text style="fill:var(--dim)" x="${x1 + 8}" y="${(y + 3.5).toFixed(1)}" font-size="10"
           font-family="ui-monospace,monospace">${fmt(v)}</text>`;
       }
       const step = Math.max(1, Math.round(n / 6));
       for (let i = 0; i < n; i += step) {
         const x = xOf(i);
-        body += `<line x1="${x.toFixed(1)}" y1="${y0}" x2="${x.toFixed(1)}" y2="${y1}"
-          stroke="#111823" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
-        body += `<text x="${x.toFixed(1)}" y="${H - 7}" fill="#4d5869" font-size="9.5"
+        body += `<line style="stroke:var(--grid)" x1="${x.toFixed(1)}" y1="${y0}" x2="${x.toFixed(1)}" y2="${y1}"
+          stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+        body += `<text style="fill:var(--dim2)" x="${x.toFixed(1)}" y="${H - 7}" font-size="9.5"
           text-anchor="middle" font-family="ui-monospace,monospace">${stamp(candles[i].t, o.res)}</text>`;
       }
     }
@@ -1727,54 +1727,54 @@
       for (let i = 0; i < n; i++) {
         const c = candles[i];
         const up = c.c >= c.o;
-        const col = up ? "#22c55e" : "#f0524d";
+        const col = up ? "var(--up)" : "var(--down)";
         const x = xOf(i);
         body += `<line x1="${x.toFixed(1)}" y1="${yOf(c.h).toFixed(1)}" x2="${x.toFixed(1)}"
-          y2="${yOf(c.l).toFixed(1)}" stroke="${col}" stroke-width="1" opacity=".65"
+          y2="${yOf(c.l).toFixed(1)}" style="stroke:${col}" stroke-width="1" opacity=".65"
           vector-effect="non-scaling-stroke"/>`;
         const top = Math.min(yOf(c.o), yOf(c.c));
         const hgt = Math.max(1, Math.abs(yOf(c.c) - yOf(c.o)));
         body += `<rect x="${(x - bw / 2).toFixed(1)}" y="${top.toFixed(1)}"
-          width="${bw.toFixed(1)}" height="${hgt.toFixed(1)}" fill="${col}" opacity=".9"/>`;
+          width="${bw.toFixed(1)}" height="${hgt.toFixed(1)}" style="fill:${col}" opacity=".9"/>`;
       }
     } else {
       let line = "";
       for (let i = 0; i < n; i++) line += (i ? "L" : "M") + xOf(i).toFixed(1) + " " + yOf(candles[i].c).toFixed(1);
       const up = candles[n - 1].c >= candles[0].c;
-      const col = up ? "#22c55e" : "#f0524d";
+      const col = up ? "var(--up)" : "var(--down)";
       body += `<defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="${col}" stop-opacity=".28"/>
-        <stop offset="100%" stop-color="${col}" stop-opacity="0"/>
+        <stop offset="0%" style="stop-color:${col}" stop-opacity=".28"/>
+        <stop offset="100%" style="stop-color:${col}" stop-opacity="0"/>
       </linearGradient></defs>
       <path d="${line}L${x1.toFixed(1)} ${y1}L${x0} ${y1}Z" fill="url(#g1)"/>
-      <path d="${line}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round"
+      <path d="${line}" fill="none" style="stroke:${col}" stroke-width="1.6" stroke-linejoin="round"
         stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
-      body += `<text x="4" y="11" fill="#5a6678" font-size="9" font-family="ui-monospace,monospace">${fmt(max)}</text>
-        <text x="4" y="146" fill="#5a6678" font-size="9" font-family="ui-monospace,monospace">${fmt(min)}</text>`;
+      body += `<text style="fill:var(--dim)" x="4" y="11" font-size="9" font-family="ui-monospace,monospace">${fmt(max)}</text>
+        <text style="fill:var(--dim)" x="4" y="146" font-size="9" font-family="ui-monospace,monospace">${fmt(min)}</text>`;
     }
 
     if (pat) {
       for (const ln of pat.lines || []) {
-        body += `<line x1="${xOf(ln.from).toFixed(1)}" y1="${yOf(ln.intercept + ln.slope * ln.from).toFixed(1)}"
+        body += `<line style="stroke:var(--warn)" x1="${xOf(ln.from).toFixed(1)}" y1="${yOf(ln.intercept + ln.slope * ln.from).toFixed(1)}"
           x2="${xOf(ln.to).toFixed(1)}" y2="${yOf(ln.intercept + ln.slope * ln.to).toFixed(1)}"
-          stroke="#f5a524" stroke-width="1.2" stroke-dasharray="5 4" opacity=".8"
+          stroke-width="1.2" stroke-dasharray="5 4" opacity=".8"
           vector-effect="non-scaling-stroke"/>`;
       }
       if (pat.neckline != null) {
         const a = pat.points[0].i, b = pat.points[pat.points.length - 1].i;
-        body += `<line x1="${xOf(a).toFixed(1)}" y1="${yOf(pat.neckline).toFixed(1)}"
+        body += `<line style="stroke:var(--soft)" x1="${xOf(a).toFixed(1)}" y1="${yOf(pat.neckline).toFixed(1)}"
           x2="${xOf(b).toFixed(1)}" y2="${yOf(pat.neckline).toFixed(1)}"
-          stroke="#8aa0bb" stroke-width="1.1" stroke-dasharray="5 4" opacity=".85"
+          stroke-width="1.1" stroke-dasharray="5 4" opacity=".85"
           vector-effect="non-scaling-stroke"/>`;
       }
       const rr = axes ? 3.4 : 2.6;
       for (const p of pat.points) {
-        body += `<circle cx="${xOf(p.i).toFixed(1)}" cy="${yOf(p.price).toFixed(1)}" r="${rr}"
-          fill="${p.type === "H" ? "#f0524d" : "#22c55e"}" stroke="#0b1018" stroke-width="1.5"/>`;
+        body += `<circle style="stroke:var(--chart-bg);fill:${p.type === "H" ? "var(--down)" : "var(--up)"}" cx="${xOf(p.i).toFixed(1)}" cy="${yOf(p.price).toFixed(1)}" r="${rr}"
+          stroke-width="1.5"/>`;
       }
       // The card header already names the pattern and its timeframe, so the
       // in-chart label is optional (and unreadable at card size).
-      if (!noLabel) body += `<text x="${x1}" y="14" text-anchor="end" fill="#8aa0bb" font-size="${axes ? 11 : 9}"
+      if (!noLabel) body += `<text style="fill:var(--soft)" x="${x1}" y="14" text-anchor="end" font-size="${axes ? 11 : 9}"
         font-family="ui-monospace,monospace">${pat.name} · ${pat.timeframe}</text>`;
     }
 
